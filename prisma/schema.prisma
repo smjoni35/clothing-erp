@@ -21,6 +21,11 @@ model Product {
   slug       String   @unique
   price      Decimal  @db.Decimal(12, 2)
   active     Boolean  @default(true)
+  gender        String   @default("UNISEX")
+  description   String   @default("")
+  costPrice     Decimal  @default(0) @db.Decimal(12, 2)
+  discountPrice Decimal? @db.Decimal(12, 2)
+  images        ProductImage[]
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id])
   variants   Variant[]
@@ -36,6 +41,7 @@ model Variant {
   barcode   String?  @unique
   stock     StockLevel[]
   movements StockMovement[]
+  production ProductionOrder[]
   @@unique([productId, size, color])
 }
 model Warehouse {
@@ -59,8 +65,209 @@ model StockMovement {
   variantId   String
   quantity    Int
   reason      String
+  actorId     String?
   createdAt   DateTime  @default(now())
   warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
   variant     Variant   @relation(fields: [variantId], references: [id])
   @@index([variantId, createdAt])
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  role          String    @default("SALES")
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+}
+model Session {
+  id        String   @id
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  target    String
+  createdAt DateTime @default(now())
+}
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  url       String
+  publicId  String
+  createdAt DateTime @default(now())
+}
+model Supplier {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  phone     String     @default("")
+  purchases Purchase[]
+}
+model Material {
+  id      String  @id @default(cuid())
+  name    String  @unique
+  unit    String
+  qty     Decimal @default(0) @db.Decimal(12, 3)
+  avgCost Decimal @default(0) @db.Decimal(12, 4)
+  items   PurchaseItem[]
+  uses    MaterialUse[]
+}
+model Purchase {
+  id         String         @id @default(cuid())
+  supplierId String
+  supplier   Supplier       @relation(fields: [supplierId], references: [id])
+  total      Decimal        @db.Decimal(12, 2)
+  paid       Decimal        @default(0) @db.Decimal(12, 2)
+  actorId    String
+  createdAt  DateTime       @default(now())
+  items      PurchaseItem[]
+  payments   SupplierPayment[]
+}
+model PurchaseItem {
+  id         String   @id @default(cuid())
+  purchaseId String
+  purchase   Purchase @relation(fields: [purchaseId], references: [id])
+  materialId String
+  material   Material @relation(fields: [materialId], references: [id])
+  qty        Decimal  @db.Decimal(12, 3)
+  price      Decimal  @db.Decimal(12, 2)
+}
+model SupplierPayment {
+  id         String   @id @default(cuid())
+  purchaseId String
+  purchase   Purchase @relation(fields: [purchaseId], references: [id])
+  amount     Decimal  @db.Decimal(12, 2)
+  actorId    String
+  createdAt  DateTime @default(now())
+}
+model ProductionOrder {
+  id           String   @id @default(cuid())
+  variantId    String
+  variant      Variant  @relation(fields: [variantId], references: [id])
+  planned      Int
+  good         Int      @default(0)
+  rejected     Int      @default(0)
+  status       String   @default("PLANNED")
+  materialCost Decimal  @default(0) @db.Decimal(12, 2)
+  otherCost    Decimal  @default(0) @db.Decimal(12, 2)
+  createdAt    DateTime @default(now())
+  uses         MaterialUse[]
+}
+model MaterialUse {
+  id         String          @id @default(cuid())
+  orderId    String
+  order      ProductionOrder @relation(fields: [orderId], references: [id])
+  materialId String
+  material   Material        @relation(fields: [materialId], references: [id])
+  used       Decimal         @db.Decimal(12, 3)
+  wasted     Decimal         @db.Decimal(12, 3)
+  actorId    String
+  createdAt  DateTime        @default(now())
+}
+model Order {
+  id        String      @id @default(cuid())
+  number    Int         @unique @default(autoincrement())
+  token     String      @unique
+  name      String
+  phone     String
+  address   String
+  status    String      @default("PENDING")
+  subtotal  Decimal     @db.Decimal(12, 2)
+  shipping  Decimal     @db.Decimal(12, 2)
+  total     Decimal     @db.Decimal(12, 2)
+  createdAt DateTime    @default(now())
+  items     OrderItem[]
+  @@index([phone])
+}
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id])
+  variantId String
+  name      String
+  sku       String
+  size      String
+  color     String
+  qty       Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  unitCost  Decimal @db.Decimal(12, 2)
+}
+model Customer {
+  id        String   @id @default(cuid())
+  phone     String   @unique
+  name      String
+  group     String   @default("REGULAR")
+  note      String   @default("")
+  createdAt DateTime @default(now())
+}
+model PosSale {
+  id        String        @id @default(cuid())
+  number    Int           @unique @default(autoincrement())
+  token     String        @unique
+  phone     String?
+  subtotal  Decimal       @db.Decimal(12, 2)
+  discount  Decimal       @db.Decimal(12, 2)
+  total     Decimal       @db.Decimal(12, 2)
+  method    String
+  txnId     String?
+  cashierId String
+  createdAt DateTime      @default(now())
+  items     PosSaleItem[]
+  @@index([phone])
+  @@index([createdAt])
+}
+model PosSaleItem {
+  id        String  @id @default(cuid())
+  saleId    String
+  sale      PosSale @relation(fields: [saleId], references: [id])
+  variantId String
+  name      String
+  sku       String
+  qty       Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  unitCost  Decimal @db.Decimal(12, 2)
 }
